@@ -1,58 +1,58 @@
 # eit-screening
 
-Prototype d'aide à la présélection des candidatures du MEST AI Startup Program.
+Prototype that assists with pre-screening applications to the MEST AI Startup
+Program.
 
-Cette version contient onze briques :
+This version contains eleven components:
 
-- **l'import** : lit un dossier exporté en PDF depuis SurveyMonkey Apply et le
-  transforme en données structurées ;
-- **le générateur de dossiers fictifs** : fabrique des dossiers au même format,
-  avec des anomalies placées volontairement, pour tester le système sans
-  données personnelles réelles ;
-- **les contrôles d'éligibilité** : âge, nationalité et réponses aux questions
-  d'éligibilité, sous forme de constats soumis à l'évaluateur ;
-- **l'appariement avec le test** : rattache chaque ligne de l'export de la
-  plateforme de test au bon dossier et relève les tests introuvables, en retard
-  ou trop rapides ;
-- **les pièces jointes et les vidéos** : relit les CV et certificats (OCR
-  compris) et transcrit les vidéos, avec l'horodatage de chaque segment ;
-- **l'anonymisation** : produit, pour chaque dossier, le texte destiné au
-  modèle de langage sans données personnelles, sous un pseudonyme aléatoire ;
-- **l'indexation** : découpe les dossiers anonymisés en passages et les range
-  dans Qdrant avec leurs embeddings bge-m3 ;
-- **la recherche** : recherche dense et lexicale dans le dossier d'un candidat,
-  fusion RRF et re-ranking, mesurée sur un jeu de questions à réponse connue ;
-- **le verdict** : note, raison et citation vérifiée par critère, verdict
-  proposé par une règle explicite ;
-- **l'API et l'interface** : tableau des candidatures, dossier avec preuves,
-  validation ou modification par l'évaluateur ;
-- **l'évaluation** : un export unique des mesures.
+- **import**: reads an application exported as PDF from SurveyMonkey Apply and
+  turns it into structured data;
+- **synthetic application generator**: produces applications in the same
+  format, with deliberately planted anomalies, to test the system without real
+  personal data;
+- **eligibility checks**: age, citizenship and answers to the eligibility
+  questions, reported as findings for the reviewer;
+- **assessment matching**: links each row of the test platform export to the
+  right application and flags tests that are missing, late or too fast;
+- **attachments and videos**: reads CVs and certificates (including OCR) and
+  transcribes videos, with a timestamp for each segment;
+- **anonymization**: produces, for each application, the text sent to the
+  language model, free of personal data, under a random pseudonym;
+- **indexing**: splits anonymized applications into passages and stores them
+  in Qdrant with their bge-m3 embeddings;
+- **search**: dense and lexical search within one candidate's application, RRF
+  fusion and re-ranking, measured on a set of questions with known answers;
+- **verdict**: a score, a reason and a verified quote per criterion, and a
+  decision proposed by an explicit rule;
+- **API and interface**: applications table, application view with evidence,
+  validation or change by the reviewer;
+- **evaluation**: a single export of all measurements.
 
 ## Installation
 
-Python 3.11 ou plus récent, FFmpeg installé sur la machine.
+Python 3.11 or later, with FFmpeg installed on the machine.
 
 ```bash
 pip install -e ".[dev]" --extra-index-url https://download.pytorch.org/whl/cpu
 ```
 
-L'index supplémentaire installe PyTorch (requis par Docling) en version
-processeur. Sans lui, pip installe la version CUDA, qui pèse plusieurs
-gigaoctets. Les modèles de Docling, de RapidOCR et de Whisper sont téléchargés
-au premier usage puis gardés en cache.
+The extra index installs the CPU build of PyTorch (required by Docling).
+Without it, pip installs the CUDA build, which weighs several gigabytes. The
+Docling, RapidOCR and Whisper models are downloaded on first use and then
+cached.
 
-## Importer un dossier
+## Importing an application
 
 ```bash
-eit-import chemin/vers/application.pdf -o dossier.json
+eit-import path/to/application.pdf -o dossier.json
 ```
 
-Le fichier JSON contient l'identité, les réponses d'éligibilité, la formation,
-les expériences, les cinq réponses libres, les fichiers envoyés, les références
-et le texte des pièces jointes. Les pièces jointes sans texte (certificat
-scanné, par exemple) sont marquées `needs_ocr`.
+The JSON file contains the identity, the eligibility answers, education,
+experience, the five free-text answers, uploaded files, references and the text
+of the attachments. Attachments without text (a scanned certificate, for
+example) are marked `needs_ocr`.
 
-Depuis Python :
+From Python:
 
 ```python
 from eit_screening.ingestion.smapply_pdf import parse_application
@@ -61,229 +61,230 @@ dossier = parse_application("application.pdf")
 print(dossier.personal.country_of_citizenship, len(dossier.essays))
 ```
 
-L'import ne dépend pas du texte des questions pour repérer les réponses : il
-s'appuie sur la mise en page de l'export (réponse dans un rectangle gris,
-libellé au-dessus). Si MEST modifie son formulaire, toutes les questions restent
-lues et conservées dans `items` ; celles que le module ne sait pas ranger sont
-signalées dans `warnings`.
+The importer does not rely on the wording of the questions to find the answers:
+it uses the layout of the export (answer in a grey box, label above it). If
+MEST changes its form, every question is still read and kept in `items`; those
+the module cannot classify are reported in `warnings`.
 
-## Contrôler l'éligibilité
+## Checking eligibility
 
 ```bash
 eit-eligibility data/fictifs/dossiers --scenarios data/fictifs/scenarios.csv -o data/resultats/eligibilite.json
 ```
 
-Pour chaque dossier, le module calcule l'âge à la date de référence, vérifie
-que la nationalité appartient à la zone, contrôle l'année d'obtention du diplôme
-et relève chaque réponse « No » aux questions d'éligibilité. Les règles suivent
-le guide d'évaluation 2027 (21 à 35 ans au 1er janvier 2027, Afrique de l'Ouest
-ou de l'Est, diplôme avant 2028). Il produit des **constats**, jamais un rejet : chaque
-constat a un code, une gravité (`alerte` ou `à vérifier`), un message et les
-réponses du dossier qui le montrent, citées telles quelles.
+For each application, the module computes the age at the reference date,
+checks that the citizenship belongs to the eligible region, checks the
+graduation year and records every "No" answer to the eligibility questions. The
+rules follow the 2027 evaluation guide (aged 21 to 35 on 1 January 2027, West
+or East Africa, graduation before 2028). It produces **findings**, never a
+rejection: each finding has a code, a severity (`alert` or `to_check`), a
+message and the application answers that support it, quoted verbatim.
 
-| Code | Gravité | Cas |
+| Code | Severity | Case |
 |---|---|---|
-| `age_out_of_range` | alerte | Âge hors tranche |
-| `age_borderline` | à vérifier | Âge limite signalé par le guide 2027 (20 ans au dépôt, 35 ans) |
-| `age_unknown` | à vérifier | Date de naissance absente ou illisible |
-| `graduation_after_cutoff` | alerte | Diplôme obtenu en 2028 ou après |
-| `graduation_review` | à vérifier | Diplôme obtenu en 2027 : mois à examiner |
-| `citizenship_outside_region` | alerte, ou à vérifier si double nationalité | Nationalité hors zone |
-| `citizenship_unknown` | à vérifier | Nationalité absente ou illisible |
-| `eligibility_answer_no` | alerte | Réponse « No » à une question d'éligibilité |
-| `eligibility_answer_unreadable` | à vérifier | Réponse absente ou illisible |
-| `eligibility_answers_missing` | à vérifier | Aucune réponse d'éligibilité dans le dossier |
+| `age_out_of_range` | alert | Age outside the range |
+| `age_borderline` | to_check | Borderline age flagged by the 2027 guide (20 at submission, 35) |
+| `age_unknown` | to_check | Date of birth missing or unreadable |
+| `graduation_after_cutoff` | alert | Graduation in 2028 or later |
+| `graduation_review` | to_check | Graduation in 2027: month to be reviewed |
+| `citizenship_outside_region` | alert, or to_check if dual citizenship | Citizenship outside the region |
+| `citizenship_unknown` | to_check | Citizenship missing or unreadable |
+| `eligibility_answer_no` | alert | "No" answer to an eligibility question |
+| `eligibility_answer_unreadable` | to_check | Answer missing or unreadable |
+| `eligibility_answers_missing` | to_check | No eligibility answers in the application |
 
-Les paramètres sont dans `src/eit_screening/screening/eligibility.toml` (valeurs
-du guide 2027, hypothèses marquées). Pour essayer d'autres règles (celles du
-formulaire 2026 par exemple), copier ce fichier, le modifier et le passer avec
-`--config`. L'option `--scenarios` compare les
-constats aux anomalies placées dans les dossiers fictifs.
+The parameters are in `src/eit_screening/screening/eligibility.toml` (values
+from the 2027 guide, assumptions marked). To try other rules (those of the 2026
+form, for example), copy this file, edit it and pass it with `--config`. The
+`--scenarios` option compares the findings with the anomalies planted in the
+synthetic applications.
 
-## Rattacher l'export du test
+## Linking the assessment export
 
 ```bash
 eit-assessment data/fictifs/dossiers data/fictifs/assessment_results.csv --scenarios data/fictifs/scenarios.csv -o data/resultats/appariement.json
 ```
 
-Chaque ligne de l'export est rattachée à un dossier par l'adresse e-mail, puis
-par le nom et le prénom inversés, puis par un nom ressemblant (sans casse ni
-accents, seuil réglable). Une ligne qui pourrait appartenir à deux dossiers
-n'est rattachée à aucun : le module refuse de deviner.
+Each row of the export is linked to an application by email address, then by
+swapped first and last names, then by a similar name (case- and
+accent-insensitive, adjustable threshold). A row that could belong to two
+applications is linked to neither: the module refuses to guess.
 
-| Code | Gravité | Cas |
+| Code | Severity | Case |
 |---|---|---|
-| `assessment_not_found` | alerte | Aucune ligne de l'export pour ce dossier |
-| `assessment_late` | alerte | Test terminé après la date limite (jour compris) |
-| `assessment_too_fast` | à vérifier | Durée sous le seuil ; le score est cité |
-| `assessment_match_ambiguous` | à vérifier | Une ligne pourrait être la sienne comme celle d'un autre |
-| `assessment_multiple_results` | à vérifier | Plusieurs lignes pour ce dossier |
-| `assessment_date_unreadable`, `assessment_duration_unreadable` | à vérifier | Cellule absente ou illisible |
+| `assessment_not_found` | alert | No row in the export for this application |
+| `assessment_late` | alert | Test completed after the deadline (deadline day included) |
+| `assessment_too_fast` | to_check | Duration below the threshold; the score is quoted |
+| `assessment_match_ambiguous` | to_check | A row could be this candidate's or someone else's |
+| `assessment_multiple_results` | to_check | Several rows for this application |
+| `assessment_date_unreadable`, `assessment_duration_unreadable` | to_check | Cell missing or unreadable |
 
-Les paramètres sont dans `src/eit_screening/screening/assessment.toml` : noms
-des colonnes, format des valeurs, date limite, durée minimale, seuil de
-ressemblance des noms. Quand MEST fournira un vrai export groupé, seul ce
-fichier devrait changer.
+The parameters are in `src/eit_screening/screening/assessment.toml`: column
+names, value formats, deadline, minimum duration, name similarity threshold.
+When MEST provides a real bulk export, only this file should need to change.
 
-Une fiche de résultat individuelle ClassMarker de la promotion 2027 a été
-observée le 22 novembre 2026. Elle fixe le **format des valeurs**, que le
-module lit désormais tel quel :
+An individual ClassMarker result sheet from the 2027 cohort was observed on
+22 November 2026. It establishes the **value formats**, which the module now
+reads as they are:
 
-| Champ | Format réel |
+| Field | Actual format |
 |---|---|
-| Score | `Points: 46 / 50` et `92%` ; le pourcentage est déduit des points si sa colonne manque |
-| Durée | `00:38:06` (`hh:mm:ss`) ; `mm:ss` et un nombre de minutes restent acceptés |
-| Dates | `Tue 21 Jul '26 5:52pm` (`datetime_format = "classmarker"`), lues sans dépendre de la langue de la machine |
-| Test | 50 questions à 1 point, en quatre catégories (`[test]` dans `assessment.toml`) |
+| Score | `Points: 46 / 50` and `92%`; the percentage is derived from the points if its column is missing |
+| Duration | `00:38:06` (`hh:mm:ss`); `mm:ss` and a number of minutes are still accepted |
+| Dates | `Tue 21 Jul '26 5:52pm` (`datetime_format = "classmarker"`), parsed independently of the machine's locale |
+| Test | 50 one-point questions in four categories (`[test]` in `assessment.toml`) |
 
-Les **noms de colonnes** de l'export groupé (ClassMarker, Results → Download)
-restent inconnus : ceux du fichier fabriqué par `eit-generate` tiennent lieu de
-valeurs par défaut. Une colonne absente se déclare par une chaîne vide.
+The **column names** of the bulk export (ClassMarker, Results → Download) are
+still unknown: those of the file produced by `eit-generate` serve as defaults.
+A missing column is declared with an empty string.
 
-## Lire les pièces jointes et transcrire les vidéos
+## Reading attachments and transcribing videos
 
 ```bash
 eit-media data/fictifs/dossiers -o data/resultats/extraction.json
 ```
 
-Pour chaque dossier, le module écrit `extraction.json` à côté du PDF :
+For each application, the module writes `extraction.json` next to the PDF:
 
-- **pièces jointes** : les pages ajoutées après le formulaire (CV, certificats)
-  sont relues par Docling. Les pages scannées passent par l'OCR (RapidOCR par
-  défaut, Tesseract en option). Chaque page garde son numéro et l'origine de
-  son texte (`docling` ou `ocr`) ;
-- **vidéos** : FFmpeg extrait l'audio, faster-whisper le transcrit sur le
-  processeur. Chaque segment garde son début, sa fin et les valeurs de confiance
-  de Whisper.
+- **attachments**: the pages appended after the form (CV, certificates) are
+  read by Docling. Scanned pages go through OCR (RapidOCR by default, Tesseract
+  as an option). Each page keeps its number and the origin of its text
+  (`docling` or `ocr`);
+- **videos**: FFmpeg extracts the audio and faster-whisper transcribes it on
+  the CPU. Each segment keeps its start, its end and Whisper's confidence
+  values.
 
-L'export ne contient que des liens protégés vers les vidéos : le module ne les
-télécharge pas. Il cherche la vidéo à côté du PDF, sous le nom
-`personal_statement.mp4` ou `assessment_reflection.mp4` (autres extensions
-admises dans `media.toml`). À défaut, il lit la transcription écrite
-(`personal_statement.txt`), comme pour les dossiers fictifs ; ses segments
-n'ont alors pas d'horodatage.
+The export only contains protected links to the videos: the module does not
+download them. It looks for the video next to the PDF, named
+`personal_statement.mp4` or `assessment_reflection.mp4` (other extensions are
+allowed in `media.toml`). Failing that, it reads the written transcript
+(`personal_statement.txt`), as for the synthetic applications; its segments
+then have no timestamps.
 
-`eit-anonymize` lit `extraction.json` s'il existe. Le texte issu de l'OCR ou de
-la reconnaissance vocale y passe par une couche de plus : un mot qui ressemble
-à un nom du dossier (« Mensa » pour « Mensah ») est masqué, car un nom mal lu
-échappe à la comparaison exacte.
+`eit-anonymize` reads `extraction.json` if it exists. Text produced by OCR or
+speech recognition goes through one extra layer: a word that resembles a name
+from the application ("Mensa" for "Mensah") is masked, because a misread name
+escapes exact matching.
 
-Les paramètres sont dans `src/eit_screening/media/media.toml`.
+The parameters are in `src/eit_screening/media/media.toml`.
 
-## Anonymiser les dossiers
+## Anonymizing applications
 
 ```bash
 eit-anonymize data/fictifs/dossiers -o data/anonymises --table ~/.local/share/eit-screening/pseudonymes-fictifs-2027.json
 ```
 
-Pour chaque dossier, le module rassemble les textes utiles à l'évaluation
-(réponses libres, transcriptions, pièces jointes, formation, expériences, noms
-de fichiers) et y masque les données personnelles en quatre couches :
+For each application, the module gathers the text relevant to the evaluation
+(free-text answers, transcripts, attachments, education, experience, file
+names) and masks personal data in four layers:
 
-1. les identifiants que le dossier donne lui-même, pour le candidat et les tiers
-   (parrain, références) : nom, chaque mot du nom, e-mails, téléphones, liens ;
-2. toute autre adresse e-mail, numéro de téléphone ou lien ;
-3. les pays, villes, nationalités et langues locales, pour que le modèle ne
-   puisse pas déduire la nationalité ;
-4. les noms de personnes et les lieux inconnus du dossier, repérés par Presidio
-   et spaCy.
+1. the identifiers the application itself provides, for the candidate and for
+   third parties (sponsor, references): name, each word of the name, emails,
+   phone numbers, links;
+2. any other email address, phone number or link;
+3. countries, cities, nationalities and local languages, so that the model
+   cannot infer the candidate's nationality;
+4. person names and places not known from the application, detected by
+   Presidio and spaCy.
 
-Le candidat devient `[CANDIDAT]`, les tiers `[PERSONNE_1]`, `[PERSONNE_2]`…, les
-lieux `[PAYS]`, `[VILLE]`, `[NATIONALITÉ]`, `[LANGUE]` ou `[LIEU]`. Les noms
-d'établissements et d'employeurs déclarés dans le dossier sont gardés tels quels
-(« University of Ghana ») : ils renseignent le parcours, mais laissent parfois
-deviner le pays. Le genre, l'âge et la nationalité sont gardés comme
-métadonnées, à côté du texte.
-Chaque dossier est écrit sous un pseudonyme aléatoire (`C-1A2B3C4D.json`), sans
-son numéro de candidature. La table de correspondance est écrite à part, avec
-des droits de lecture réservés à l'utilisateur ; le module refuse de la placer
-dans le dossier de sortie. Relancer l'anonymisation garde les mêmes pseudonymes.
+The candidate becomes `[CANDIDAT]`, third parties `[PERSONNE_1]`,
+`[PERSONNE_2]`…, places `[PAYS]`, `[VILLE]`, `[NATIONALITÉ]`, `[LANGUE]` or
+`[LIEU]` (these markers stay in French in the data; the interface displays them
+in English: `[COUNTRY]`…). Names of institutions and employers declared in the
+application are kept as they are ("University of Ghana"): they describe the
+candidate's background, but sometimes hint at the country. Gender, age and
+citizenship are kept as metadata, alongside the text.
 
-Les paramètres sont dans `src/eit_screening/privacy/anonymize.toml`. Le modèle
-spaCy `en_core_web_md` (licence MIT, environ 55 Mo) est installé avec le projet.
+Each application is written under a random pseudonym (`C-1A2B3C4D.json`),
+without its application number. The mapping table is written separately, with
+read permission restricted to the user; the module refuses to place it in the
+output directory. Running the anonymization again keeps the same pseudonyms.
 
-## Indexer les passages
+The parameters are in `src/eit_screening/privacy/anonymize.toml`. The spaCy
+model `en_core_web_md` (MIT licence, about 55 MB) is installed with the
+project.
+
+## Indexing passages
 
 ```bash
 docker compose up -d qdrant
 eit-index data/anonymises --qdrant-url http://127.0.0.1:6333 -o data/resultats/indexation.json
 ```
 
-Le module lit les dossiers anonymisés et les découpe en passages de 120 mots au
-plus. Chaque passage garde sa provenance : section, question, page, horodatage
-et position exacte dans le texte anonymisé. Les segments horodatés d'une vidéo
-sont regroupés. Chaque passage reçoit un vecteur dense et des poids lexicaux
-calculés par bge-m3 (environ 2,3 Go, téléchargé au premier usage), puis il est
-rangé dans Qdrant sous le pseudonyme du candidat. La commande vérifie ensuite que
-chaque passage relu dans Qdrant pointe exactement vers son texte.
+The module reads the anonymized applications and splits them into passages of
+at most 120 words. Each passage keeps its provenance: section, question, page,
+timestamp and exact position in the anonymized text. Timestamped video
+segments are grouped together. Each passage gets a dense vector and lexical
+weights computed by bge-m3 (about 2.3 GB, downloaded on first use), and is then
+stored in Qdrant under the candidate's pseudonym. The command then checks that
+every passage read back from Qdrant points exactly to its text.
 
-Qdrant tourne dans Docker (`docker-compose.yml`, port ouvert sur la machine
-locale seulement, données dans `data/qdrant`). Le conteneur redémarre avec la
-machine ; `docker compose down` l'arrête. Les fichiers de `data/qdrant`
-appartiennent à root (créés par le conteneur) : pour les effacer, utiliser
-`sudo` ou `docker run --rm -v "$PWD/data:/d" busybox rm -rf /d/qdrant`. Sans `--qdrant-url`, la base est
-locale, sans serveur (`data/qdrant-local`). Les paramètres sont dans
-`src/eit_screening/search/search.toml`.
+Qdrant runs in Docker (`docker-compose.yml`, port open on the local machine
+only, data in `data/qdrant`). The container restarts with the machine;
+`docker compose down` stops it. The files in `data/qdrant` belong to root
+(created by the container): to delete them, use `sudo` or
+`docker run --rm -v "$PWD/data:/d" busybox rm -rf /d/qdrant`. Without
+`--qdrant-url`, the database is local and serverless (`data/qdrant-local`). The
+parameters are in `src/eit_screening/search/search.toml`.
 
-## Rechercher dans un dossier
+## Searching an application
 
 ```bash
 eit-search C-1A2B3C4D --qdrant-url http://127.0.0.1:6333
 eit-search-eval --qdrant-url http://127.0.0.1:6333 -o data/resultats/recherche.json
 ```
 
-`eit-search` pose, dans le dossier d'un candidat, une requête par critère de la
-grille (`src/eit_screening/grille.toml`) et affiche les passages trouvés avec
-leur provenance. Chaque requête passe par une recherche dense et une recherche
-lexicale limitées au pseudonyme du candidat, fusionnées par Qdrant (RRF), puis
-par le re-ranking bge-reranker-v2-m3 (environ 2,3 Go, téléchargé au premier
-usage).
+`eit-search` runs, within one candidate's application, one query per criterion
+of the grid (`src/eit_screening/grille.toml`) and shows the passages found with
+their provenance. Each query goes through a dense search and a lexical search
+restricted to the candidate's pseudonym, fused by Qdrant (RRF), then through
+bge-reranker-v2-m3 re-ranking (about 2.3 GB, downloaded on first use).
 
-`eit-search-eval` mesure quatre chaînes (dense, lexicale, hybride, hybride avec
-re-ranking) sur un jeu de questions dont les passages pertinents se déduisent de
-la structure du dossier (`search/questions.toml`). Sur la cohorte de référence,
-la recherche dense seule fait le mieux ; le re-ranking dégrade le résultat
-(voir `docs/feuille-de-route.md`, étape 6).
+`eit-search-eval` measures four pipelines (dense, lexical, hybrid, hybrid with
+re-ranking) on a set of questions whose relevant passages follow from the
+structure of the application (`search/questions.toml`). On the reference
+cohort, dense search alone performs best; re-ranking makes the result worse
+(see `docs/feuille-de-route.md`, step 6).
 
-## Proposer une décision
+## Proposing a decision
 
 ```bash
 eit-verdict data/anonymises --qdrant-url http://127.0.0.1:6333 --table ~/.local/share/eit-screening/pseudonymes-fictifs-2027.json
 ```
 
-Pour chaque dossier anonymisé, le module cherche les passages de chaque critère
-de la grille, puis demande au modèle de langage, pour chaque critère, une note,
-une raison et une citation recopiée mot pour mot. Le modèle dit aussi si les
-réponses libres sont génériques. La sortie est contrainte par un schéma JSON
-et vérifiée ; une réponse non conforme est redemandée.
+For each anonymized application, the module retrieves the passages for each
+criterion of the grid, then asks the language model, for each criterion, for a
+score, a reason and a quote copied word for word. The model also says whether
+the free-text answers are generic. The output is constrained by a JSON schema
+and validated; a non-conforming answer is requested again.
 
-Le code vérifie ensuite chaque citation : si elle n'est pas mot pour mot dans le
-dossier, elle est marquée « introuvable » et ne compte pas comme preuve. La
-décision proposée vient d'une règle explicite (`verdict/verdict.toml`) qui
-combine les notes, les constats d'éligibilité et de test (étapes 1 et 2) et les
-citations. Guide 2027 : trois décisions (`Interview Invitation`,
-`Interview Reject`, `Waitlist`) et un booléen distinct, `request_further_review`.
-Un constat qui écarte selon le guide fait proposer `Interview Reject` ; un
-constat signalé, un Concern ou une citation introuvable demande la revue
-complémentaire. Chaque appel est journalisé (`<pseudonyme>.appel.json` : messages
-envoyés, passages, réponses brutes).
+The code then checks every quote: if it is not found word for word in the
+application, it is marked "not found" and does not count as evidence. The
+proposed decision comes from an explicit rule (`verdict/verdict.toml`) that
+combines the scores, the eligibility and assessment findings (steps 1 and 2)
+and the quotes. 2027 guide: three decisions (`Interview Invitation`,
+`Interview Reject`, `Waitlist`) and a separate boolean,
+`request_further_review`. A finding that excludes the candidate under the guide
+leads to a proposed `Interview Reject`; a flagged finding, a Concern or a quote
+not found requests further review. Every call is logged
+(`<pseudonym>.appel.json`: messages sent, passages, raw responses).
 
-Le client parle le protocole compatible OpenAI. Par défaut, il vise Ollama sur
-la machine locale (`llama3.2`, substitut du modèle hébergé prévu par le
-cadrage) : aucun texte ne quitte la machine. Pour un fournisseur hébergé,
-changer `base_url` et `model` et mettre la clé dans la variable
-`EIT_LLM_API_KEY`. Seul du texte anonymisé est envoyé : ni genre, ni âge, ni
-nationalité, ni numéro de candidature.
+The client speaks the OpenAI-compatible protocol. By default, it targets Ollama
+on the local machine (`llama3.2`, standing in for the hosted model planned in
+the scoping document): no text leaves the machine. For a hosted provider,
+change `base_url` and `model` and put the key in the `EIT_LLM_API_KEY`
+variable. Only anonymized text is sent: no gender, age, citizenship or
+application number.
 
-`--dossier-entier` lance la variante de comparaison sans recherche (tout le
-dossier dans le prompt).
+`--dossier-entier` runs the comparison variant without retrieval (the whole
+application in the prompt).
 
-`eit-verdict-recalcul` recalcule les constats, les Concerns relevés par les
-contrôles et la décision proposée à partir des verdicts existants, sans rappeler
-le modèle : utile après un changement des contrôles, de la règle de décision ou
-des textes affichés.
+`eit-verdict-recalcul` recomputes the findings, the Concerns raised by the
+checks and the proposed decision from existing verdicts, without calling the
+model again: useful after a change to the checks, the decision rule or the
+displayed texts.
 
-## API et interface
+## API and interface
 
 ```bash
 docker compose up -d postgres
@@ -292,38 +293,37 @@ eit-api                                   # http://127.0.0.1:8000/docs
 cd ui && pnpm install && pnpm dev --port 3100   # http://localhost:3100
 ```
 
-L'API (FastAPI, PostgreSQL) sert la liste des candidatures, le détail d'un
-dossier, et enregistre la décision de l'évaluateur : valider la décision proposée,
-ou le modifier avec un commentaire obligatoire. Chaque décision garde
-l'évaluateur, la date, la décision et la demande de revue proposées et retenues ; le journal
-n'est jamais réécrit. Pas d'authentification dans le prototype : l'évaluateur
-saisit son nom.
+The API (FastAPI, PostgreSQL) serves the list of applications and the detail of
+an application, and records the reviewer's decision: accept the proposed
+decision, or change it with a mandatory comment. Each decision keeps the
+reviewer, the date, and the proposed and final decision and review request; the
+log is never rewritten. There is no authentication in the prototype: the
+reviewer enters their name.
 
-L'interface (Next.js, TypeScript, Tailwind CSS, shadcn/ui) est en anglais,
-comme les messages de l'API et les textes affichés : elle s'adresse aux
-évaluateurs de MEST. Elle a deux écrans, plus le journal des décisions
-(`/decisions`) :
+The interface (Next.js, TypeScript, Tailwind CSS, shadcn/ui) is in English, as
+are the API messages and the displayed texts: it is meant for MEST's
+reviewers. It has two screens, plus the decision log (`/decisions`):
 
-- **tableau des candidatures**, triable (total, alertes, Concerns, âge) et
-  filtrable (verdict, statut, genre) ;
-- **dossier** : verdict, règle appliquée, constats et raisons à gauche ; dossier
-  anonymisé à droite, citations vérifiées surlignées ; boutons pour valider ou
-  modifier, et historique des décisions.
+- **applications table**, sortable (total, alerts, Concerns, age) and
+  filterable (verdict, status, gender);
+- **application view**: verdict, applied rule, findings and reasons on the
+  left; anonymized application on the right, with verified quotes highlighted;
+  buttons to accept or change the decision, and decision history.
 
-Le bouton **Test session** de la barre latérale ouvre une visite guidée de la
-session de test : à chaque étape, l'évaluateur fait l'action décrite et dit si
-le résultat attendu s'est produit. À la fin, ses réponses et son avis sont
-enregistrés dans la table `tour_feedback` (`GET /api/feedback` pour les lire).
+The **Test session** button in the sidebar opens a guided tour of the test
+session: at each step, the reviewer performs the described action and says
+whether the expected result happened. At the end, their answers and feedback
+are saved in the `tour_feedback` table (`GET /api/feedback` to read them).
 
-### Base hébergée (Supabase), données fictives seulement
+### Hosted database (Supabase), synthetic data only
 
-L'adresse de la base se règle par `EIT_DATABASE_URL` ; le format donné par
-Supabase (`postgresql://…`) est accepté tel quel. Garder cette adresse, qui
-contient le mot de passe, hors du dépôt, par exemple dans
-`~/.config/eit-screening/supabase.env` :
+The database address is set with `EIT_DATABASE_URL`; the format given by
+Supabase (`postgresql://…`) is accepted as is. Keep this address, which
+contains the password, out of the repository, for example in
+`~/.config/eit-screening/supabase.env`:
 
 ```bash
-export EIT_DATABASE_URL='postgresql://postgres.<projet>:<mot de passe>@<hôte du pooler>:5432/postgres'
+export EIT_DATABASE_URL='postgresql://postgres.<project>:<password>@<pooler host>:5432/postgres'
 ```
 
 ```bash
@@ -331,113 +331,112 @@ export EIT_DATABASE_URL='postgresql://postgres.<projet>:<mot de passe>@<hôte du
 . ~/.config/eit-screening/supabase.env && eit-api
 ```
 
-Sans `--donnees-fictives`, le chargement vers une base qui n'est pas locale est
-refusé : les dossiers réels ne quittent pas la machine.
+Without `--donnees-fictives`, loading into a non-local database is refused:
+real applications do not leave the machine.
 
-### Mise en ligne sur Vercel (données fictives seulement)
+### Deploying on Vercel (synthetic data only)
 
-`vercel.json` déclare un seul projet Vercel à deux services, servis sous la même
-adresse : l'interface (`ui/`, Next.js) et l'API (`src/vercel_app.py`, FastAPI),
-qui reçoit les chemins `/api/*`. L'API n'installe que `src/requirements.txt`
-(environ 70 Mo, sous la limite de 500 Mo d'une fonction Python) ;
-`.vercelignore` garde `data/` et les environnements locaux hors de l'envoi.
+`vercel.json` declares a single Vercel project with two services, served under
+the same address: the interface (`ui/`, Next.js) and the API
+(`src/vercel_app.py`, FastAPI), which receives the `/api/*` paths. The API only
+installs `src/requirements.txt` (about 70 MB, under the 500 MB limit for a
+Python function); `.vercelignore` keeps `data/` and local environments out of
+the upload.
 
-Variables d'environnement du projet Vercel, saisies par la personne responsable :
+Environment variables of the Vercel project, entered by the person in charge:
 
-| Variable | Valeur |
+| Variable | Value |
 |---|---|
-| `EIT_DATABASE_URL` | Adresse Supabase du pooler en mode **transaction** (port 6543), mot de passe compris |
-| `EIT_ACCESS_CODE` | Code d'accès communiqué aux testeurs ; sans lui, toute personne qui a le lien peut enregistrer des décisions |
+| `EIT_DATABASE_URL` | Supabase pooler address in **transaction** mode (port 6543), password included |
+| `EIT_ACCESS_CODE` | Access code given to testers; without it, anyone with the link can record decisions |
 
-Régler la région des fonctions sur Dublin (`dub1`), à côté de la base Supabase
-(`eu-west-1`). Sur Vercel, l'interface appelle l'API en chemin relatif ; en
-local, `NEXT_PUBLIC_API_URL` garde l'adresse `http://127.0.0.1:8000`. Le code
-d'accès est demandé une fois par navigateur ; il ne remplace pas le nom de
-l'évaluateur, qui signe les décisions.
+Set the functions region to Dublin (`dub1`), next to the Supabase database
+(`eu-west-1`). On Vercel, the interface calls the API with a relative path;
+locally, `NEXT_PUBLIC_API_URL` keeps the address `http://127.0.0.1:8000`. The
+access code is asked once per browser; it does not replace the reviewer's
+name, which signs the decisions.
 
-### Plateforme en ligne
+### Live platform
 
-Mise en ligne le 24 novembre 2026, pour les sessions de test avec l'équipe de
-recrutement de MEST :
+Online since 24 November 2026, for test sessions with MEST's recruitment team:
 
 | | |
 |---|---|
-| Adresse | https://eit-screening.vercel.app |
-| Hébergement | Vercel, offre gratuite (Hobby) ; fonctions de l'API à Dublin (`dub1`) |
-| Base | Supabase, projet `eit-screening`, région `eu-west-1` (Irlande), offre gratuite |
-| Données | Les 40 dossiers fictifs de la cohorte 2027 (`eit-api-load --donnees-fictives`) |
-| Déploiement | Automatique à chaque push sur `main`, branche par défaut du dépôt |
+| Address | https://eit-screening.vercel.app |
+| Hosting | Vercel, free plan (Hobby); API functions in Dublin (`dub1`) |
+| Database | Supabase, project `eit-screening`, region `eu-west-1` (Ireland), free plan |
+| Data | The 40 synthetic applications of the 2027 cohort (`eit-api-load --donnees-fictives`) |
+| Deployment | Automatic on every push to `main`, the repository's default branch |
 
-Les adresses propres à chaque déploiement (`eit-screening-<id>-….vercel.app`)
-sont protégées par la connexion Vercel ; les testeurs n'utilisent que l'adresse
-principale et le code d'accès.
+Per-deployment addresses (`eit-screening-<id>-….vercel.app`) are protected by
+Vercel login; testers only use the main address and the access code.
 
-Pour travailler en local sur la même base, lancer l'API avec l'adresse du pooler
-en mode session (port 5432), gardée hors du dépôt :
+To work locally on the same database, run the API with the pooler address in
+session mode (port 5432), kept out of the repository:
 
 ```bash
 . ~/.config/eit-screening/supabase.env && eit-api
 ```
 
-Les décisions et les retours de la visite guidée enregistrés en ligne restent
-dans Supabase : les lire dans l'éditeur de tables de Supabase, ou par
-`GET /api/feedback` avec l'en-tête `X-Access-Code`. Les décisions prises pendant
-une session de test comptent dans le chiffre d'alignement du journal ; décider
-avant les sessions mesurées du mémoire s'il faut les garder ou repartir d'une
-base vide (aucune commande ne vide le journal pour l'instant).
+Decisions and guided-tour feedback recorded online stay in Supabase: read them
+in the Supabase table editor, or through `GET /api/feedback` with the
+`X-Access-Code` header. Decisions made during a test session count towards the
+log's alignment figure; decide before the thesis's measured sessions whether to
+keep them or start from an empty database (no command clears the log yet).
 
-## Évaluer
+## Evaluating
 
 ```bash
 eit-evaluate --table ~/.local/share/eit-screening/pseudonymes-fictifs-2027.json
 ```
 
-Rassemble les mesures de toutes les étapes dans `data/resultats/evaluation.json`
-(date, version du code, modèles, graine) et confronte les constats aux anomalies
-de `scenarios.csv`. Les mesures qui demandent des évaluateurs (alignement,
-accord entre évaluateurs, temps, SUS) sont listées comme non mesurées.
+Gathers the measurements from every step into
+`data/resultats/evaluation.json` (date, code version, models, seed) and
+compares the findings with the anomalies in `scenarios.csv`. Measurements that
+require reviewers (alignment, inter-rater agreement, time, SUS) are listed as
+not measured.
 
-## Générer des dossiers fictifs
+## Generating synthetic applications
 
 ```bash
 eit-generate -n 40 --graine 2026 -o data/fictifs
 ```
 
-La même graine redonne toujours la même cohorte.
+The same seed (`--graine`) always yields the same cohort.
 
-| Fichier | Contenu |
+| File | Content |
 |---|---|
-| `dossiers/<numéro>/application.pdf` | Dossier au format de l'export |
-| `dossiers/<numéro>/reference.json` | Données exactes ayant servi à fabriquer le PDF |
-| `dossiers/<numéro>/personal_statement.txt` | Transcription de la vidéo de présentation |
-| `dossiers/<numéro>/assessment_reflection.txt` | Transcription de la vidéo de réflexion |
-| `dossiers/<numéro>/pieces_jointes.json` | Texte attendu de chaque certificat, pour mesurer l'OCR |
-| `assessment_results.csv` | Export de la plateforme de test |
-| `scenarios.csv` | Niveau et anomalie de chaque dossier, adresse de sa ligne dans l'export du test (`email_test`) |
+| `dossiers/<number>/application.pdf` | Application in the export format |
+| `dossiers/<number>/reference.json` | Exact data used to build the PDF |
+| `dossiers/<number>/personal_statement.txt` | Transcript of the personal statement video |
+| `dossiers/<number>/assessment_reflection.txt` | Transcript of the reflection video |
+| `dossiers/<number>/pieces_jointes.json` | Expected text of each certificate, to measure OCR |
+| `assessment_results.csv` | Test platform export |
+| `scenarios.csv` | Tier and anomaly of each application, address of its row in the test export (`email_test`) |
 
-### Niveaux et anomalies
+### Tiers and anomalies
 
-Chaque dossier a un niveau (`fort`, `moyen`, `faible`) qui règle la qualité des
-réponses, du parcours et du score au test. Quarante pour cent des dossiers
-portent en plus une anomalie :
+Each application has a tier (`fort`, `moyen`, `faible`: strong, average, weak)
+that sets the quality of the answers, of the background and of the test score.
+Forty percent of the applications also carry an anomaly:
 
-| Code | Anomalie |
+| Code | Anomaly |
 |---|---|
-| `assessment_name_swapped` | Nom et prénom inversés dans l'export du test, avec une autre adresse e-mail |
-| `assessment_not_found` | Aucun résultat de test |
-| `assessment_late` | Test rendu après la date limite (21 ou 22 juillet 2026) |
-| `assessment_too_fast` | Test terminé en un temps anormalement court avec un score élevé |
-| `generic_ai_answers` | Réponses libres génériques, sans aucun fait personnel |
-| `age_out_of_range` | Date de naissance hors tranche, malgré la réponse « Yes » |
-| `age_borderline` | 20 ans au dépôt et 21 ans au 1er janvier 2027, ou 35 ans au 1er janvier 2027 |
-| `citizenship_outside_region` | Nationalité hors Afrique de l'Ouest et de l'Est, malgré la réponse « Yes » |
-| `graduation_after_cutoff` | Diplôme obtenu en 2028 |
-| `graduation_review` | Diplôme obtenu en 2027 |
-| `missing_resume` | CV non fourni |
-| `poor_audio` | Vidéo de présentation presque inaudible |
+| `assessment_name_swapped` | First and last names swapped in the test export, with a different email address |
+| `assessment_not_found` | No test result |
+| `assessment_late` | Test submitted after the deadline (21 or 22 July 2026) |
+| `assessment_too_fast` | Test completed in an abnormally short time with a high score |
+| `generic_ai_answers` | Generic free-text answers, without any personal fact |
+| `age_out_of_range` | Date of birth outside the range, despite a "Yes" answer |
+| `age_borderline` | 20 at submission and 21 on 1 January 2027, or 35 on 1 January 2027 |
+| `citizenship_outside_region` | Citizenship outside West and East Africa, despite a "Yes" answer |
+| `graduation_after_cutoff` | Graduation in 2028 |
+| `graduation_review` | Graduation in 2027 |
+| `missing_resume` | No CV provided |
+| `poor_audio` | Personal statement video almost inaudible |
 
-`scenarios.csv` dit ce que le système doit retrouver. Il ne remplace pas la note
-d'un évaluateur : il décrit seulement ce qui a été construit.
+`scenarios.csv` states what the system must find. It does not replace a
+reviewer's score: it only describes what was built.
 
 ## Tests
 
@@ -445,71 +444,70 @@ d'un évaluateur : il décrit seulement ce qui a été construit.
 pytest
 ```
 
-Les tests génèrent 40 dossiers, les relisent avec le module d'import et
-vérifient que chaque champ relu est identique à la référence.
+The tests generate 40 applications, read them back with the import module and
+check that every field read back is identical to the reference.
 
-Les tests de l'étape 4 chargent de vrais modèles : Docling sur un dossier, et
-Whisper « small » (environ 460 Mo, téléchargé au premier lancement) sur une
-courte vidéo dont la voix est synthétisée par FFmpeg. Ils demandent un FFmpeg
-compilé avec le filtre `flite` (c'est le cas du paquet Ubuntu). Les tests de
-l'étape 5 chargent bge-m3, ceux de l'étape 6 le re-ranking. Durée totale :
-environ 3 minutes, 4,4 Go de mémoire au plus. Ne rien lancer de lourd à côté.
+The step 4 tests load real models: Docling on one application, and Whisper
+"small" (about 460 MB, downloaded on first run) on a short video whose voice is
+synthesized by FFmpeg. They require an FFmpeg build with the `flite` filter
+(the Ubuntu package has it). The step 5 tests load bge-m3, those of step 6 the
+re-ranker. Total duration: about 3 minutes, 4.4 GB of memory at most. Do not
+run anything heavy alongside.
 
-Contrôle de fuite sur toute la cohorte anonymisée (code indépendant du module
-d'anonymisation) :
+Leak check over the whole anonymized cohort (code independent of the
+anonymization module):
 
 ```bash
 eit-leak-check data/fictifs/dossiers data/anonymises --table ~/.local/share/eit-screening/pseudonymes-fictifs-2027.json
 ```
 
-L'import a aussi été vérifié sur un dossier réel de la cohorte 2026 : 73
-questions lues, aucun avertissement. Ce dossier n'est pas dans le dépôt.
+The importer was also checked on a real application from the 2026 cohort: 73
+questions read, no warnings. That application is not in the repository.
 
-## Hypothèses à confirmer avec MEST
+## Assumptions to confirm with MEST
 
-- **Colonnes de l'export groupé.** Le format des valeurs est connu (fiche
-  ClassMarker 2027 observée) ; les noms de colonnes de l'export groupé, non.
-  Ceux de `assessment_results.csv` restent une supposition.
-- **Date limite du test.** Guide 2027 : 20 juillet à 23 h 59 GMT ; l'année
-  (2026) et le fuseau des dates de l'export (GMT) sont des hypothèses
-  (`assessment.toml`). La fiche observée, terminée le 21 juillet à 17 h 52,
-  confirme que la plateforme accepte des soumissions après la date limite.
-- **Durée prévue du test.** Les 70 minutes viennent du test TestGorilla de 2026
-  et ne sont étayées par rien pour ClassMarker ; le seuil « trop rapide » de
-  20 minutes en dépend. Seule durée réelle connue : 38 min 06 s, sur un
-  candidat.
-- **Détection des Concerns.** Huit drapeaux, repris du tableau de bord de revue
-  2027. Le prototype en produit quatre clés : « Assessment not found »,
-  « Assessment concerns », « Assessment submitted after deadline » (contrôles de
-  l'étape 2) et « Generic or potentially AI-generated responses » (modèle, avec
-  citation vérifiée). Les quatre autres sont déclarés `detection = "manuel"` :
-  l'évaluateur les coche lui-même.
-- **Règles du guide 2027 non précisées** (dates du programme, liste des pays
-  d'Afrique de l'Est, domaines de la grille) : voir `docs/cadrage.md`.
-- **Fichier manquant.** L'export réel d'une question de fichier sans réponse
-  n'a pas été observé ; le générateur écrit « (No response) ».
-- **Questions conditionnelles.** Les champs de parrainage et « If Other » ne
-  sont écrits que lorsqu'ils s'appliquent.
-- **Pièces jointes.** L'export ne dit pas à quel fichier correspond chaque
-  page ajoutée ; l'import les garde dans l'ordre, sans les rattacher.
+- **Bulk export columns.** The value formats are known (2027 ClassMarker sheet
+  observed); the column names of the bulk export are not. Those of
+  `assessment_results.csv` remain a guess.
+- **Test deadline.** 2027 guide: 20 July at 23:59 GMT; the year (2026) and the
+  time zone of the export dates (GMT) are assumptions (`assessment.toml`). The
+  observed sheet, completed on 21 July at 17:52, confirms that the platform
+  accepts submissions after the deadline.
+- **Expected test duration.** The 70 minutes come from the 2026 TestGorilla
+  test and have no basis for ClassMarker; the "too fast" threshold of
+  20 minutes depends on it. The only real duration known: 38 min 06 s, for one
+  candidate.
+- **Concern detection.** Eight flags, taken from the 2027 review dashboard.
+  The prototype produces four of them: "Assessment not found", "Assessment
+  concerns", "Assessment submitted after deadline" (step 2 checks) and "Generic
+  or potentially AI-generated responses" (model, with a verified quote). The
+  other four are declared `detection = "manuel"`: the reviewer ticks them.
+- **Rules not specified in the 2027 guide** (programme dates, list of East
+  African countries, grid domains): see `docs/cadrage.md`.
+- **Missing file.** The real export of an unanswered file question has not
+  been observed; the generator writes "(No response)".
+- **Conditional questions.** The sponsorship fields and "If Other" are only
+  written when they apply.
+- **Attachments.** The export does not say which file each appended page
+  belongs to; the importer keeps them in order, without linking them.
 
-## Limites des dossiers fictifs
+## Limits of the synthetic applications
 
-- Les réponses libres viennent d'une banque de textes (`content.py`). Sur 40
-  dossiers, un même texte peut revenir jusqu'à quatre fois. La banque doit être
-  enrichie avant de faire noter les dossiers par des évaluateurs.
-- Les vidéos ne sont pas fabriquées : les fichiers `.txt` tiennent lieu de
-  sortie de la reconnaissance vocale.
+- The free-text answers come from a bank of texts (`content.py`). Across 40
+  applications, the same text can appear up to four times. The bank must be
+  enriched before having reviewers score the applications.
+- The videos are not generated: the `.txt` files stand in for the speech
+  recognition output.
 
-## Confidentialité
+## Privacy
 
-- Tous les noms, adresses et numéros des dossiers fictifs sont inventés
-  (domaines `example.*`, numéros au préfixe `000`).
-- Le dossier `data/` n'est jamais versionné. Les dossiers réels ne doivent pas
-  quitter la machine de la personne autorisée à les traiter.
+- All names, addresses and numbers in the synthetic applications are made up
+  (`example.*` domains, numbers with the `000` prefix).
+- The `data/` directory is never versioned. Real applications must not leave
+  the machine of the person authorized to process them.
 
-## Suite du projet
+## Further reading
 
-- `CLAUDE.md` : règles du projet, lues par Claude Code à l'ouverture.
-- `docs/cadrage.md` : périmètre, décisions prises, points à confirmer avec MEST.
-- `docs/feuille-de-route.md` : étapes à venir et critères d'acceptation.
+- `CLAUDE.md`: project rules, read by Claude Code on startup.
+- `docs/cadrage.md`: scope, decisions made, points to confirm with MEST.
+- `docs/feuille-de-route.md`: upcoming steps and acceptance criteria.

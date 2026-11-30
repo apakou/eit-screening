@@ -115,8 +115,8 @@ tueur de processus du noyau, qui a fermé l'application Claude.
   français.
 - Langue des messages : la **plateforme des évaluateurs est en anglais**
   (interface, messages de l'API, textes affichés : constats, règle de décision,
-  raisons de la revue). Les outils en ligne de commande, la documentation et le
-  mémoire restent en français. Les marques d'anonymisation des données restent
+  raisons de la revue). Les outils en ligne de commande, la documentation (sauf
+  `README.md`, en anglais) et le mémoire restent en français. Les marques d'anonymisation des données restent
   en français (`[PAYS]`…) ; l'interface les affiche en anglais (`[COUNTRY]`…).
 - Modèles de données avec Pydantic v2, dans `models.py` ou à côté du module
   concerné. Les modules échangent des objets typés, pas des dictionnaires.
